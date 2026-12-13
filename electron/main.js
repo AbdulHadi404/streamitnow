@@ -51,6 +51,23 @@ function start () {
   let wiped = false
   const savedFiles = new Map() // save id -> path, for "Show in Finder"
 
+  // ---------- magnet links and .torrent files from other apps ----------
+  // macOS hands them over with these events: magnet links clicked in a browser, .torrent files
+  // opened from Finder or a download list. At launch they arrive before the window exists.
+  let queued = [] // null once the window is up
+  const fromOutside = input => queued ? queued.push(input) : openInput(input)
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    if (/^magnet:\?/i.test(url) && url.length < 20_000) fromOutside(url)
+  })
+  app.on('open-file', (e, file) => {
+    e.preventDefault()
+    if (!/\.torrent$/i.test(file)) return
+    fs.promises.readFile(file)
+      .then(buf => { if (buf.length < 20 * 2 ** 20) fromOutside(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)) })
+      .catch(() => {})
+  })
+
   // Crash leftovers from a previous run (we hold the single-instance lock, so nobody else uses them).
   fs.rmSync(TABS_DIR, { recursive: true, force: true })
   fs.mkdirSync(TABS_DIR, { recursive: true })
@@ -129,6 +146,8 @@ function start () {
     const tab = {
       id, view, partition, engine: null, port: null, dir: path.join(TABS_DIR, id), pinDir: path.join(PINNED_DIR, id),
       pinned: !!restore, input, restore, title: restore?.title || 'New Tab', loading: true, audible: false, closing: false, saves: new Set(),
+      // A pinned tab's torrent is known before its engine is up (the route it was on is #/t/<hash>).
+      restoredHash: /^#\/t\/([a-f0-9]{40})$/.exec(restore?.page?.route || '')?.[1] || null,
     }
     tabs.set(id, tab)
     // Pinned tabs stay together at the start of the strip.
@@ -149,6 +168,10 @@ function start () {
     const wc = tab.view.webContents
     wc.on('page-title-updated', (_e, title) => { tab.title = cleanTitle(title); pushState() })
     wc.on('did-start-loading', () => { tab.loading = true; pushState() })
+    // A new page has to ask for its input again before 'open-input' can reach it.
+    wc.on('did-start-navigation', (e, _url, isInPlace, isMainFrame) => {
+      if ((e.isMainFrame ?? isMainFrame) && !(e.isSameDocument ?? isInPlace)) tab.ready = false
+    })
     wc.on('did-stop-loading', () => { tab.loading = !tab.port; pushState() })
     wc.on('audio-state-changed', e => { tab.audible = e.audible; pushState() })
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -363,6 +386,8 @@ function start () {
   ipcMain.handle('tab:take-input', e => {
     const tab = tabFor(e.sender)
     if (!tab) return null
+    // The page listens for 'open-input' from the moment it asks for its input.
+    tab.ready = true
     const input = tab.input
     tab.input = null
     return input
@@ -439,11 +464,70 @@ function start () {
     })
     if (canceled || !filePaths[0]) return
     const buf = await fs.promises.readFile(filePaths[0])
+    openInput(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
+  }
+
+  /** Info hash of a magnet link (hex or base32 btih), or null. */
+  function magnetHash (magnet) {
+    const v = /[?&]xt=urn:btih:([a-z0-9]+)/i.exec(magnet)?.[1] || ''
+    if (/^[a-f0-9]{40}$/i.test(v)) return v.toLowerCase()
+    if (!/^[a-z2-7]{32}$/i.test(v)) return null
+    const bits = [...v.toUpperCase()].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+    return bits.match(/.{4}/g).map(b => parseInt(b, 2).toString(16)).join('')
+  }
+
+  /** Info hashes of the torrents a tab's engine has open. */
+  function tabHashes (tab) {
+    if (tab.closing) return Promise.resolve([])
+    if (!tab.port) return Promise.resolve(tab.restoredHash ? [tab.restoredHash] : [])
+    return new Promise(resolve => {
+      const req = http.get({ host: '127.0.0.1', port: tab.port, path: '/api/torrents', timeout: 2000 }, res => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', c => { body += c })
+        res.on('end', () => { try { resolve(JSON.parse(body).torrents.map(t => t.infoHash)) } catch { resolve([]) } })
+      })
+      req.on('timeout', () => req.destroy())
+      req.on('error', () => resolve([]))
+    })
+  }
+
+  /**
+   * A magnet link or .torrent to open. A tab that already has the same torrent is shown instead.
+   * Otherwise the current tab's page decides: load it there if the tab is empty, or open a new tab.
+   */
+  async function openInput (input) {
+    if (!alive()) return
+    if (win.isMinimized()) win.restore()
+    else if (win.isVisible()) win.focus()
+    const hash = typeof input === 'string' ? magnetHash(input) : null
+    if (hash) {
+      const all = [...tabs.values()]
+      const found = (await Promise.all(all.map(tabHashes))).findIndex(list => list.includes(hash))
+      if (found >= 0) return activateTab(all[found].id)
+      if (!alive()) return
+    }
     const tab = activeTab()
-    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
-    // The page decides: load it here if the tab is empty, otherwise open a new tab.
-    if (tab?.port) tab.view.webContents.send('open-input', ab)
-    else createTab({ input: ab })
+    if (tab?.ready && !tab.crashed) tab.view.webContents.send('open-input', input)
+    else if (tab && !tab.restore && !tab.crashed && tab.input == null) tab.input = input // taken once its page loads
+    else createTab({ input })
+  }
+
+  // ---------- default app for magnet links and .torrent files ----------
+
+  const isDefaultTorrentApp = () => app.isDefaultProtocolClient('magnet')
+
+  function refreshDefaultItem () {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('default')
+    if (item) item.checked = isDefaultTorrentApp()
+  }
+
+  function makeDefaultTorrentApp () {
+    app.setAsDefaultProtocolClient('magnet')
+    // Electron has no call for file types, LaunchServices does.
+    const js = `ObjC.import('CoreServices'); $.LSSetDefaultRoleHandlerForContentType($('org.bittorrent.torrent'), $.kLSRolesAll, $('${BUNDLE_ID}'))`
+    spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { stdio: 'ignore' }).on('exit', refreshDefaultItem)
+    refreshDefaultItem()
   }
 
   // ---------- quitting: wipe everything ----------
@@ -527,7 +611,23 @@ function start () {
   function buildMenu () {
     const hidden = (label, accelerator, click) => ({ label, accelerator, click, visible: false, acceleratorWorksWhenHidden: true })
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        label: APP_NAME,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          // Only the installed app can be the default (in development this would register Electron itself).
+          { id: 'default', label: 'Default Torrent App', type: 'checkbox', visible: app.isPackaged, checked: app.isPackaged && isDefaultTorrentApp(), click: () => isDefaultTorrentApp() ? refreshDefaultItem() : makeDefaultTorrentApp() },
+          { type: 'separator', visible: app.isPackaged },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' },
+        ],
+      },
       {
         label: 'File',
         submenu: [
@@ -565,6 +665,8 @@ function start () {
         ],
       },
     ]))
+    // Another app may have taken magnet links over since the menu was built.
+    Menu.getApplicationMenu().items[0].submenu.on('menu-will-show', refreshDefaultItem)
   }
 
   // ---------- window ----------
@@ -623,5 +725,9 @@ function start () {
     if (pinned.length) activateTab(order[0])
     else createTab()
     layout()
+    // Links and files that started the app.
+    const inputs = queued
+    queued = null
+    for (const input of inputs) openInput(input)
   })
 }

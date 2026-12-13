@@ -66,7 +66,42 @@
       "extendInfo": {
         "NSQuitAlwaysKeepsWindows": false,
         "ApplePersistenceIgnoreState": true,
-        "LSApplicationCategoryType": "public.app-category.video"
+        "LSApplicationCategoryType": "public.app-category.video",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "Magnet link",
+            "CFBundleURLSchemes": [
+              "magnet"
+            ]
+          }
+        ],
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Torrent",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Default",
+            "LSItemContentTypes": [
+              "org.bittorrent.torrent"
+            ]
+          }
+        ],
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "org.bittorrent.torrent",
+            "UTTypeDescription": "Torrent",
+            "UTTypeConformsTo": [
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "torrent"
+              ],
+              "public.mime-type": [
+                "application/x-bittorrent"
+              ]
+            }
+          }
+        ]
       },
       "artifactName": "StreamItNow-mac-${arch}.${ext}"
     },
