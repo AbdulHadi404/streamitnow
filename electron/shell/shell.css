@@ -15,10 +15,12 @@ body.fullscreen .strip { padding-left: 10px; }
 .tab .close:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
 .tab .close svg { width: 11px; height: 11px; }
 .tab.crashed .title { color: #ff8a94; }
+.tab.pinned { width: 170px; flex-basis: 170px; padding-right: 10px; }
+.tab.pinned .ic { color: var(--accent); }
 .spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid rgba(255, 255, 255, 0.15); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.logo path.hex { fill: url(#g); stroke: none; }
+.logo .tile { fill: var(--accent); stroke: none; }
 .new { -webkit-app-region: no-drag; width: 28px; height: 28px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--muted); display: grid; place-items: center; padding: 0; }
 .new:hover { background: var(--tab); color: var(--text); }
 .new svg { width: 15px; height: 15px; }

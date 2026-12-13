@@ -6,9 +6,9 @@ const HEVC = !!(probeVideo.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"') |
 const capsQuery = HEVC ? 'hevc=1' : ''
 
 const store = {
-  get: (k, d) => { try { const v = localStorage.getItem(`playhex:${k}`); return v == null ? d : JSON.parse(v) } catch { return d } },
-  set: (k, v) => { try { localStorage.setItem(`playhex:${k}`, JSON.stringify(v)) } catch {} },
-  del: k => localStorage.removeItem(`playhex:${k}`),
+  get: (k, d) => { try { const v = localStorage.getItem(`streamitnow:${k}`); return v == null ? d : JSON.parse(v) } catch { return d } },
+  set: (k, v) => { try { localStorage.setItem(`streamitnow:${k}`, JSON.stringify(v)) } catch {} },
+  del: k => localStorage.removeItem(`streamitnow:${k}`),
 }
 
 const QUALITIES = [
@@ -347,7 +347,7 @@ export class Player {
   onVideoError () {
     const err = this.video.error
     if (!err || this.destroyed || err.code === 1 || !this.info) return
-    console.warn('[playhex] video error', { code: err.code, message: err.message, mode: this.state.mode, offset: this.state.offset, src: this.video.src })
+    console.warn('[player] video error', { code: err.code, message: err.message, mode: this.state.mode, offset: this.state.offset, src: this.video.src })
     const t = this.currentTime
     if (this.state.mode === 'direct') {
       this.state.preferred = 'remux'

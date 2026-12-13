@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>StreamItNow</title>
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <!-- Phone app: the tab bar. Each tab is index.html?tab=<id> in its own frame. -->
+  <header class="bar">
+    <div class="bar-title"><span class="pin" id="titlePin" hidden></span><span id="title">StreamItNow</span></div>
+    <button class="bar-btn" id="newTab" aria-label="New tab">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button class="bar-btn count" id="showTabs" aria-label="Tabs"><span id="count">1</span></button>
+  </header>
+  <div class="frames" id="frames"></div>
+  <section class="sheet" id="sheet" hidden>
+    <div class="sheet-head">
+      <b>Tabs</b>
+      <button class="link" id="closeSheet">Done</button>
+    </div>
+    <div class="sheet-list" id="list"></div>
+    <div class="sheet-foot"><button class="new-btn" id="sheetNew">New tab</button></div>
+  </section>
+  <script type="module" src="/js/mobile.js"></script>
+</body>
+</html>

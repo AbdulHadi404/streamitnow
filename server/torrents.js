@@ -51,6 +51,8 @@ client.on('error', err => console.error('[webtorrent]', err.message))
  * { torrent, infoHash, addedAt, name, magnetURI, keep:Set<number>, storage:'memory'|'disk'|null, dir }
  */
 let current = null
+/** Desktop app: the tab is pinned, so its torrent is kept in config.pinDir across restarts. */
+let pinned = false
 
 /** Remove anything left over from a crash. The folder is only created again if a torrent is too big for RAM. */
 export async function wipeWorkDir () {
@@ -81,6 +83,7 @@ async function resolveInput (input) {
  */
 function storeFor (entry) {
   return function createStore (chunkLength, opts) {
+    if (entry.storage === 'pinned') return new FSChunkStore(chunkLength, opts) // reopened from the pinned folder
     if (opts.length <= config.ramLimit) {
       entry.storage = 'memory'
       return new MemoryChunkStore(chunkLength, { length: opts.length })
@@ -90,7 +93,7 @@ function storeFor (entry) {
   }
 }
 
-export async function addTorrent (input) {
+export async function addTorrent (input, { restore = false } = {}) {
   const id = await resolveInput(input)
   let parsed
   try {
@@ -108,8 +111,8 @@ export async function addTorrent (input) {
     name: parsed.name || null,
     magnetURI: toMagnetURI({ infoHash, name: parsed.name, announce: (parsed.announce || []).slice(0, 10) }),
     keep: new Set(),
-    storage: null,
-    dir: path.join(config.workDir, infoHash),
+    storage: restore ? 'pinned' : null,
+    dir: restore ? path.join(config.pinDir, 'data') : path.join(config.workDir, infoHash),
   }
   entry.torrent = client.add(id, {
     path: entry.dir,
@@ -118,8 +121,72 @@ export async function addTorrent (input) {
     store: storeFor(entry),
   })
   entry.torrent.on('error', err => console.error(`[torrent ${infoHash.slice(0, 8)}]`, err.message))
+  entry.torrent.on('metadata', () => { if (pinned && current === entry) saveMeta(entry).catch(() => {}) })
   current = entry
+  if (pinned) await saveMeta(entry)
   return { infoHash }
+}
+
+// ---------- pinned tabs (desktop app) ----------
+
+/** Write what's needed to reopen the torrent: the .torrent once known, the magnet link before that. */
+async function saveMeta (entry) {
+  if (!config.pinDir) return
+  await fs.mkdir(config.pinDir, { recursive: true })
+  const file = entry.torrent.torrentFile
+  if (file) {
+    await fs.writeFile(path.join(config.pinDir, 'meta.torrent'), file)
+    await fs.rm(path.join(config.pinDir, 'magnet.txt'), { force: true })
+  } else {
+    await fs.writeFile(path.join(config.pinDir, 'magnet.txt'), entry.magnetURI)
+    await fs.rm(path.join(config.pinDir, 'meta.torrent'), { force: true })
+  }
+}
+
+export async function setPinned (on) {
+  pinned = !!on && !!config.pinDir
+  if (pinned && current) await saveMeta(current)
+}
+
+const storeCall = (store, method, ...args) => new Promise((resolve, reject) => store[method](...args, (err, val) => (err ? reject(err) : resolve(val))))
+
+/**
+ * Called before the app quits. Pieces held in memory or in the temporary folder are copied into the
+ * pinned folder, where restorePinned() picks them up on the next start.
+ */
+export async function persist () {
+  const entry = current
+  if (!pinned || !entry) return
+  await saveMeta(entry)
+  const t = entry.torrent
+  if (entry.storage === 'pinned' || !t.ready) return
+  const dir = path.join(config.pinDir, 'data')
+  await fs.rm(dir, { recursive: true, force: true })
+  t.pause()
+  const out = new FSChunkStore(t.pieceLength, {
+    path: dir,
+    files: t.files.map(f => ({ path: f.path, length: f.length, offset: f.offset })),
+    length: t.length,
+  })
+  try {
+    for (let i = 0; i < t.pieces.length; i++) {
+      if (!t.bitfield.get(i)) continue
+      const buf = await storeCall(t.store, 'get', i, {})
+      await storeCall(out, 'put', i, buf)
+    }
+  } finally {
+    await storeCall(out, 'close').catch(() => {})
+  }
+}
+
+/** Reopen the pinned torrent; WebTorrent checks the kept pieces and only fetches what's missing. */
+export async function restorePinned () {
+  if (!config.pinDir) return null
+  const read = (name, enc) => fs.readFile(path.join(config.pinDir, name), enc).catch(() => null)
+  const input = (await read('meta.torrent')) || (await read('magnet.txt', 'utf8'))?.trim()
+  if (!input) return null
+  pinned = true
+  return addTorrent(input, { restore: true })
 }
 
 /** Stop the torrent and delete every byte of it: RAM pieces and any files on disk. */

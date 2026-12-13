@@ -1,16 +1,22 @@
 {
-  "name": "playhex",
-  "productName": "Playhex",
+  "name": "streamitnow",
+  "productName": "StreamItNow",
   "version": "1.0.0",
   "private": true,
-  "description": "Stream torrents in tabs; closing a tab clears everything it downloaded",
+  "description": "Stream torrents in tabs. Closing a tab deletes what it downloaded; pinned tabs are kept.",
+  "author": "Abdul Hadi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AbdulHadi404/streamitnow.git"
+  },
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "web": "node server/index.js",
+    "web": "STREAMITNOW_TEST=1 node server/index.js",
     "icon": "electron scripts/make-icon.mjs",
-    "dist": "electron-builder --mac dir"
+    "dist": "electron-builder --mac"
   },
   "engines": {
     "node": ">=20"
@@ -28,9 +34,9 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "app.playhex.desktop",
-    "productName": "Playhex",
-    "copyright": "Personal use",
+    "appId": "app.streamitnow.desktop",
+    "productName": "StreamItNow",
+    "copyright": "Copyright © 2026 Abdul Hadi",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -48,7 +54,7 @@
       "icon": "build/icon.png",
       "target": [
         {
-          "target": "dir",
+          "target": "dmg",
           "arch": [
             "arm64"
           ]
@@ -61,7 +67,11 @@
         "NSQuitAlwaysKeepsWindows": false,
         "ApplePersistenceIgnoreState": true,
         "LSApplicationCategoryType": "public.app-category.video"
-      }
+      },
+      "artifactName": "StreamItNow-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "StreamItNow"
     }
   }
 }

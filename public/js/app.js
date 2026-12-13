@@ -1,12 +1,16 @@
-import { api, esc, formatBytes, formatSpeed, icon, toast } from './ui.js'
+import { TAB, api, esc, formatBytes, formatSpeed, icon, toast } from './ui.js'
 import { Player } from './player.js'
 
 const app = document.getElementById('app')
 let teardown = null
 
-// Bridge exposed by the desktop app (electron/tab-preload.cjs). Absent in a plain browser.
-const desktop = window.playhex || null
-if (desktop) document.documentElement.classList.add('desktop')
+// Bridge to the app this page runs in: the desktop app (electron/tab-preload.cjs) or the phone
+// app, where each tab is an iframe of this page inside public/mobile.html. Absent in a plain browser.
+const host = window.streamitnow || (TAB && window.parent !== window ? window.parent.streamitnowTab?.(TAB) : null) || null
+const isMobile = !!host?.mobile
+if (host) document.documentElement.classList.add(isMobile ? 'mobile-app' : 'desktop')
+// The phone app plays files in its own player and has nowhere to save copies to.
+const canSave = !isMobile
 
 // Free, openly licensed films (Blender Foundation) for trying things out.
 const SAMPLES = [
@@ -24,7 +28,10 @@ function route () {
   teardown?.()
   teardown = null
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
-  if (parts[0] === 't' && parts[1] && parts[2] !== undefined) teardown = playerView(parts[1], Number(parts[2]))
+  if (parts[0] === 't' && parts[1] && parts[2] !== undefined && host?.play) {
+    playNative(parts[1], Number(parts[2]))
+    teardown = torrentView(parts[1])
+  } else if (parts[0] === 't' && parts[1] && parts[2] !== undefined) teardown = playerView(parts[1], Number(parts[2]))
   else if (parts[0] === 't' && parts[1]) teardown = torrentView(parts[1])
   else teardown = homeView()
   window.scrollTo(0, 0)
@@ -37,9 +44,9 @@ async function addTorrent (input) {
   try {
     const isFile = input instanceof Blob
     const { torrents: open } = await api('/api/torrents')
-    if (open.length && desktop) {
+    if (open.length && host) {
       // One torrent per tab: anything new gets a tab of its own.
-      desktop.newTab(isFile ? await input.arrayBuffer() : input)
+      host.newTab(isFile ? await input.arrayBuffer() : input)
       return
     }
     const res = await api('/api/torrents', isFile
@@ -52,9 +59,9 @@ async function addTorrent (input) {
   }
 }
 
-/** Stop the torrent and delete everything it downloaded. In the desktop app that closes the tab. */
+/** Stop the torrent and delete everything it downloaded. In the desktop and phone apps this closes the tab. */
 async function closeTorrent (hash) {
-  if (desktop) return desktop.closeTab()
+  if (host) return host.closeTab()
   try {
     await api(`/api/torrents/${hash}`, { method: 'DELETE' })
     toast('Closed. Everything it downloaded was deleted.')
@@ -66,16 +73,16 @@ async function closeTorrent (hash) {
 
 /** Save a copy somewhere the user picks. The desktop app writes it itself (no download history). */
 function saveFile (path, name) {
-  if (desktop) return desktop.save(path, name)
+  if (host) return host.save(path, name)
   const a = document.createElement('a')
   a.href = path
   a.download = name
   a.click()
 }
 
-if (desktop) {
+if (host?.onSaveProgress) {
   const saving = new Map()
-  desktop.onSaveProgress(p => {
+  host.onSaveProgress(p => {
     let t = saving.get(p.id)
     if (!t) {
       t = toast(`Saving ${p.name}…`, { timeout: 24 * 3600e3 })
@@ -85,18 +92,19 @@ if (desktop) {
       t()
       saving.delete(p.id)
       if (p.error) toast(`Could not save ${p.name}: ${p.error}`, { type: 'error' })
-      else toast(`Saved ${p.name}`, { action: { label: 'Show in Finder', onClick: () => desktop.reveal(p.id) }, timeout: 8000 })
+      else toast(`Saved ${p.name}`, { action: { label: 'Show in Finder', onClick: () => host.reveal(p.id) }, timeout: 8000 })
     } else {
       t.set(`Saving ${p.name}… ${p.total ? `${Math.floor((p.received / p.total) * 100)}%` : formatBytes(p.received)}`)
     }
   })
 }
 
-const storageNote = s => s === 'memory'
-  ? `<span class="storage" title="Held in memory only; nothing is written to disk. Cleared when you close it.">${icon('chip')} In memory</span>`
-  : s === 'disk'
-    ? `<span class="storage" title="Too big to hold in memory, so it uses a temporary folder that is deleted when you close it.">${icon('chip')} Temporary folder</span>`
-    : ''
+const STORAGE = {
+  memory: ['In memory', 'Held in memory. Cleared when the tab closes.'],
+  disk: ['Temporary folder', 'Deleted when the tab closes.'],
+  pinned: ['On disk', 'Kept while the tab is pinned. Deleted when the tab closes.'],
+}
+const storageNote = s => STORAGE[s] ? `<span class="storage" title="${STORAGE[s][1]}">${icon('chip')} ${STORAGE[s][0]}</span>` : ''
 
 const looksLikeTorrent = s => /^magnet:\?/i.test(s) || /^[a-f0-9]{40}$/i.test(s) || /^[a-z2-7]{32}$/i.test(s) || /^https?:\/\/.+/i.test(s)
 
@@ -153,23 +161,27 @@ refreshGlobal()
 // ---------- home ----------
 
 function homeView () {
-  document.title = 'Playhex'
+  document.title = 'StreamItNow'
   const el = document.createElement('div')
   el.className = 'view home'
+  const hint = isMobile
+    ? 'Closing a tab deletes what it downloaded. Pinned tabs are kept when the app closes.'
+    : host
+      ? 'Closing a tab deletes what it downloaded. Right-click a tab to pin it; pinned tabs stay after you quit.'
+      : 'You can also paste a magnet link anywhere on the page or drop a .torrent file.'
   el.innerHTML = `
-    <section class="hero">
-      <h1>Stream any torrent.<br><span class="grad">Play it instantly.</span></h1>
-      <p class="lead">Paste a magnet link or drop a <code>.torrent</code> file and playback starts in seconds. Anything that can't play natively is converted on the fly.</p>
+    <section class="open">
+      <h1>Open a torrent</h1>
       <form class="add-form" autocomplete="off">
         <div class="add-input">
           ${icon('magnet')}
-          <input name="magnet" placeholder="magnet:?xt=urn:btih:…  ·  info hash  ·  .torrent URL" spellcheck="false" autofocus>
+          <input name="magnet" placeholder="Magnet link, info hash or .torrent URL" spellcheck="false" autocapitalize="off" autocorrect="off" ${isMobile ? '' : 'autofocus'}>
           <button type="button" class="btn btn-ghost" data-act="pick">${icon('upload')} .torrent</button>
         </div>
         <button class="btn btn-primary btn-lg" type="submit">Open</button>
         <input type="file" accept=".torrent,application/x-bittorrent" hidden>
       </form>
-      <p class="hint">${desktop ? 'Each tab plays one torrent. ⌘T opens a new tab; ⌘W closes it and clears what it downloaded.' : 'Tip: paste a magnet link anywhere on the page, or drop a .torrent file.'}</p>
+      <p class="hint">${hint}</p>
     </section>
     <section class="library">
       <div class="lib-list"></div>
@@ -200,16 +212,20 @@ function homeView () {
   })
 
   async function refresh () {
-    let torrents
+    let torrents, test
     try {
-      ({ torrents } = await api('/api/torrents'))
+      ({ torrents, test } = await api('/api/torrents'))
     } catch { return }
     if (!torrents.length) {
+      // Sample videos are for development builds only.
+      if (!test) {
+        list.innerHTML = ''
+        return
+      }
       if (!list.querySelector('.empty')) {
         list.innerHTML = `
           <div class="empty">
-            <div class="empty-icon">${icon('video')}</div>
-            <p>Want to try it with a free, openly licensed film?</p>
+            <p>Sample videos</p>
             <div class="samples">${SAMPLES.map((s, i) => `<button class="btn" data-sample="${i}">${icon('play')} ${esc(s.name)}</button>`).join('')}</div>
           </div>`
       }
@@ -217,7 +233,7 @@ function homeView () {
     }
     const t = torrents[0]
     list.innerHTML = `
-      <div class="section-head"><h2>Open in this ${desktop ? 'tab' : 'window'}</h2></div>
+      <div class="section-head"><h2>In this ${host ? 'tab' : 'window'}</h2></div>
       <a class="card" href="#/t/${t.infoHash}">
         <div class="card-icon">${icon(t.ready ? 'video' : 'magnet')}</div>
         <div class="card-main">
@@ -230,7 +246,7 @@ function homeView () {
           <div class="bar"><i style="width:${(t.progress * 100).toFixed(1)}%"></i></div>
         </div>
         <div class="card-side">
-          <button class="btn btn-ghost danger" data-close="${t.infoHash}" title="Stop it and delete everything it downloaded">${icon('trash')} Close</button>
+          <button class="btn btn-ghost danger" data-close="${t.infoHash}" title="Close it and delete what it downloaded">${icon('trash')} Close</button>
         </div>
       </a>`
   }
@@ -258,7 +274,7 @@ function torrentView (hash) {
       clearInterval(timer)
       return
     }
-    document.title = `${data.name} · Playhex`
+    document.title = `${data.name} · StreamItNow`
     if (!data.ready) {
       body.innerHTML = `
         <h1 class="t-title">${esc(data.name)}</h1>
@@ -281,12 +297,12 @@ function torrentView (hash) {
       <div class="t-stats"></div>
       <div class="t-actions">
         ${firstPlayable ? `<a class="btn btn-primary" href="#/t/${hash}/${firstPlayable.index}">${icon('play')} Play</a>` : ''}
-        <button class="btn" data-act="save-all" title="Save a copy of every file as one .zip">${icon('archive')} Save all…</button>
+        ${canSave ? `<button class="btn" data-act="save-all" title="Save a copy of every file as one .zip">${icon('archive')} Save all…</button>` : ''}
         <button class="btn" data-act="copy-magnet">${icon('link')} Copy magnet</button>
-        <button class="btn btn-ghost danger" data-act="close" title="Stop it and delete everything it downloaded">${icon('trash')} Close</button>
+        <button class="btn btn-ghost danger" data-act="close" title="Close it and delete what it downloaded">${icon('trash')} Close</button>
       </div>
       <div class="files">
-        <div class="files-head"><span>${files.length} file${files.length === 1 ? '' : 's'}</span><span class="muted">Only the parts you play are downloaded, unless you pin a file.</span></div>
+        <div class="files-head"><span>${files.length} file${files.length === 1 ? '' : 's'}</span><span class="muted">Only the parts you play are downloaded.</span></div>
         ${files.map(f => {
           const dir = f.path.includes('/') ? f.path.slice(f.path.indexOf('/') + 1, f.path.lastIndexOf('/') + 1) : ''
           return `
@@ -299,8 +315,8 @@ function torrentView (hash) {
             </div>
             <div class="file-actions">
               ${isPlayable(f) ? `<a class="icon-btn play" href="#/t/${hash}/${f.index}" title="Play">${icon('play')}</a>` : ''}
-              <button class="icon-btn" data-act="save" title="Save a copy…">${icon('download')}</button>
-              <button class="icon-btn keep" data-act="keep" title="Pin: fetch the whole file now for smooth playback">${icon('keep')}</button>
+              ${canSave ? `<button class="icon-btn" data-act="save" title="Save a copy…">${icon('download')}</button>` : ''}
+              <button class="icon-btn keep" data-act="keep" title="Download the whole file">${icon('fetch')}</button>
             </div>
           </div>`
         }).join('')}
@@ -344,7 +360,7 @@ function torrentView (hash) {
       await api(`/api/torrents/${hash}/files/${index}/keep`, { method: 'POST', json: { keep } })
       data.files[index].keep = keep
       update()
-      toast(keep ? 'Fetching the whole file in the background' : 'Stopped fetching the whole file')
+      toast(keep ? 'Downloading the whole file' : 'Stopped downloading the whole file')
     }
   })
 
@@ -397,13 +413,13 @@ function playerView (hash, index) {
       el.querySelector('.player-root').innerHTML = '<div class="p-placeholder">File not found in this torrent.</div>'
       return
     }
-    document.title = `${file.name} · Playhex`
+    document.title = `${file.name} · StreamItNow`
     el.querySelector('.pv-tname').textContent = data.name
     el.querySelector('.pv-title').textContent = file.name
     const streamUrl = `${location.origin}/stream/${hash}/${index}/${encodeURIComponent(file.name)}`
     el.querySelector('.pv-actions').innerHTML = `
       <button class="btn btn-sm" data-act="save">${icon('download')} Save a copy…</button>
-      <button class="btn btn-sm" data-act="copy-url" title="Paste into VLC → Open Network. Works while this ${desktop ? 'tab' : 'torrent'} is open.">${icon('link')} Copy stream URL</button>`
+      <button class="btn btn-sm" data-act="copy-url" title="Paste into VLC → Open Network. Works while this ${host ? 'tab' : 'torrent'} is open.">${icon('link')} Copy stream URL</button>`
     el.querySelector('[data-act=save]').onclick = () => saveFile(`/stream/${hash}/${index}?dl=1`, file.name)
     el.querySelector('[data-act=copy-url]').onclick = async () => {
       await navigator.clipboard.writeText(streamUrl)
@@ -444,7 +460,48 @@ function playerView (hash, index) {
   }
 }
 
-route()
-const fromDesktop = input => addTorrent(typeof input === 'string' ? input : new Blob([input], { type: 'application/x-bittorrent' }))
-desktop?.takeInput().then(input => { if (input) fromDesktop(input) })
-desktop?.onOpenInput(fromDesktop)
+// ---------- phone app: play in the app's own player ----------
+
+async function playNative (hash, index) {
+  try {
+    const data = await api(`/api/torrents/${hash}`)
+    const file = data.files?.[index]
+    if (!file) return toast('Still fetching the torrent metadata')
+    const base = file.name.replace(/\.[^.]+$/, '').toLowerCase()
+    const subtitles = data.files
+      .filter(f => f.kind === 'subtitle')
+      .sort((a, b) => Number(!b.name.toLowerCase().startsWith(base)) - Number(!a.name.toLowerCase().startsWith(base)) || a.name.localeCompare(b.name))
+      .map(f => ({ name: f.name, url: `${location.origin}/stream/${hash}/${f.index}/${encodeURIComponent(f.name)}` }))
+    const key = `streamitnow:pos:${hash}:${index}`
+    let start = 0
+    try { start = JSON.parse(localStorage.getItem(key))?.t || 0 } catch {}
+    host.play({ url: `${location.origin}/stream/${hash}/${index}/${encodeURIComponent(file.name)}`, title: file.name, subtitles, start, key })
+  } catch (err) {
+    toast(err.message, { type: 'error' })
+  }
+}
+
+if (host?.play) {
+  // Play links open the app's player instead of the page's own.
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href^="#/t/"]')
+    const m = a && /^#\/t\/([^/]+)\/(\d+)$/.exec(a.getAttribute('href'))
+    if (!m) return
+    e.preventDefault()
+    playNative(m[1], Number(m[2]))
+  }, true)
+}
+
+const fromHost = input => addTorrent(typeof input === 'string' ? input : new Blob([input], { type: 'application/x-bittorrent' }))
+
+;(async () => {
+  // A pinned tab reopened after a restart: put back its play positions and where it was.
+  const restored = await host?.takeRestore?.().catch(() => null)
+  if (restored) {
+    for (const [k, v] of Object.entries(restored.storage || {})) localStorage.setItem(k, v)
+    if (restored.route) history.replaceState(null, '', restored.route)
+  }
+  route()
+  host?.takeInput().then(input => { if (input) fromHost(input) })
+  host?.onOpenInput(fromHost)
+})()

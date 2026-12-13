@@ -3,3 +3,26 @@ dist/
 data/
 .DS_Store
 *.log
+
+# Phone engine: the pages are copied in at build time
+mobile/engine/web/
+
+# Android
+mobile/android/.gradle/
+mobile/android/.kotlin/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/libs/
+mobile/android/local.properties
+mobile/android/local.keystore
+*.apk
+*.aab
+
+# iOS (the Xcode project is generated from project.yml)
+mobile/ios/Engine.xcframework/
+mobile/ios/Pods/
+mobile/ios/StreamItNow.xcodeproj/
+mobile/ios/StreamItNow.xcworkspace/
+mobile/ios/build/
+*.ipa
+xcuserdata/

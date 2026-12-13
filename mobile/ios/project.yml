@@ -1,0 +1,31 @@
+# Xcode project for the iPhone/iPad app. Generate it with: xcodegen generate && pod install
+name: StreamItNow
+options:
+  bundleIdPrefix: app.streamitnow
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+targets:
+  StreamItNow:
+    type: application
+    platform: iOS
+    sources:
+      - path: StreamItNow
+    dependencies:
+      # The torrent engine (mobile/engine), built by mobile/scripts/build-engine.sh ios.
+      - framework: Engine.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.streamitnow
+        INFOPLIST_FILE: StreamItNow/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]

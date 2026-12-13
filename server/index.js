@@ -27,7 +27,7 @@ if (config.password) {
     const [, b64 = ''] = (req.headers.authorization || '').split(' ')
     const pass = Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':')
     if (pass === config.password) return next()
-    res.set('WWW-Authenticate', 'Basic realm="Playhex"').status(401).end('Password required')
+    res.set('WWW-Authenticate', 'Basic realm="StreamItNow"').status(401).end('Password required')
   })
 }
 
@@ -51,7 +51,7 @@ async function fileInfo (hash, i, file, req) {
 // ---------- torrents ----------
 
 app.get('/api/torrents', (req, res) => {
-  res.json({ torrents: torrents.listSummaries(), stats: torrents.globalStats(), ffmpeg: media.caps.ffmpeg })
+  res.json({ torrents: torrents.listSummaries(), stats: torrents.globalStats(), ffmpeg: media.caps.ffmpeg, test: config.test })
 })
 
 app.post('/api/torrents', express.raw({ type: ['application/x-bittorrent', 'application/octet-stream'], limit: '20mb' }), async (req, res) => {
@@ -210,6 +210,7 @@ app.use((err, req, res, _next) => {
 
 await torrents.wipeWorkDir()
 await media.detectCapabilities()
+if (config.restore) await torrents.restorePinned().catch(err => console.error('[restore]', err.message))
 const server = app.listen(config.port, config.host, () => {
   const { port } = server.address()
   const h = ['0.0.0.0', '::'].includes(config.host) ? '127.0.0.1' : config.host.includes(':') ? `[${config.host}]` : config.host
@@ -217,7 +218,7 @@ const server = app.listen(config.port, config.host, () => {
   // Running as a tab engine inside the desktop app: tell it where to point the tab.
   if (process.parentPort) process.parentPort.postMessage({ type: 'ready', port, caps: media.caps })
   else {
-    console.log(`Playhex running at http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${port}`)
+    console.log(`StreamItNow running at http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${port}`)
     console.log(`Video encoder: ${media.caps.videotoolbox ? 'VideoToolbox (hardware)' : 'libx264 (software)'}`)
     console.log(`Torrents up to ${(config.ramLimit / 2 ** 30).toFixed(1)} GB stay in RAM; bigger ones use ${config.workDir} (deleted on close)`)
   }
@@ -239,6 +240,16 @@ async function shutdown () {
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
-process.parentPort?.on('message', e => { if (e.data?.type === 'shutdown') shutdown() })
+process.parentPort?.on('message', async e => {
+  const type = e.data?.type
+  if (type === 'shutdown') shutdown()
+  else if (type === 'pin') torrents.setPinned(true).catch(err => console.error('[pin]', err.message))
+  else if (type === 'unpin') torrents.setPinned(false).catch(() => {})
+  else if (type === 'persist') {
+    // The app is quitting and this tab is pinned: write what it downloaded to the pinned folder first.
+    await torrents.persist().catch(err => console.error('[persist]', err.message))
+    process.parentPort.postMessage({ type: 'persisted' })
+  }
+})
 // Last resort if something exits the process another way.
 process.on('exit', () => torrents.wipeWorkDirSync())

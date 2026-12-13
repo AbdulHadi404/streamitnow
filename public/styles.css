@@ -89,11 +89,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 80px; }
 .icon-btn .icon { width: 17px; height: 17px; }
 
 /* ---------- home ---------- */
-.hero { padding: 72px 0 40px; text-align: center; }
-.hero h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -0.035em; margin: 0 0 18px; font-weight: 750; }
-.grad { background: linear-gradient(90deg, #a597ff, #2fd6c4); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.lead { color: var(--muted); font-size: 17px; max-width: 620px; margin: 0 auto 34px; }
-.add-form { display: flex; gap: 10px; max-width: 760px; margin: 0 auto; }
+.open { padding: 56px 0 32px; max-width: 760px; margin: 0 auto; }
+.open h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 14px; }
+.add-form { display: flex; gap: 10px; }
 .add-input {
   flex: 1; display: flex; align-items: center; gap: 10px;
   height: 52px; padding: 0 6px 0 16px;
@@ -133,10 +131,10 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 80px; }
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: inherit; transition: width 0.4s ease; }
 .bar.thin { height: 3px; }
 
-.empty { text-align: center; padding: 48px 20px; border: 1px dashed var(--line-2); border-radius: var(--radius); color: var(--muted); }
-.empty-icon { width: 56px; height: 56px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 16px; background: var(--bg-2); color: var(--dim); }
-.empty-icon .icon { width: 26px; height: 26px; }
-.samples { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.empty { text-align: center; padding: 28px 20px; border: 1px dashed var(--line-2); border-radius: var(--radius); color: var(--muted); }
+.empty p { margin: 0; font-size: 14px; }
+.samples { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.home .library { max-width: 760px; margin: 0 auto; }
 
 /* ---------- torrent detail ---------- */
 .back { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin: 26px 0 8px; max-width: 100%; }
@@ -343,7 +341,7 @@ body.dragging-file .drop-overlay { display: grid; }
 @media (max-width: 860px) {
   main { padding: 0 16px 60px; }
   .topbar { padding: 12px 16px; }
-  .hero { padding: 44px 0 24px; }
+  .open { padding: 28px 0 20px; }
   .add-form { flex-direction: column; }
   .pv-below { grid-template-columns: 1fr; }
   .file-actions .keep, .file-actions [data-act=reveal] { display: none; }
@@ -355,7 +353,14 @@ body.dragging-file .drop-overlay { display: grid; }
 .t-stats .storage { color: #9ff0e6; }
 .home .library .section-head { margin-bottom: 12px; }
 
-/* Desktop app: the tab strip replaces the top bar. */
-.desktop .topbar { display: none; }
-.desktop .hero { padding-top: 56px; }
-.desktop body { background-attachment: scroll; }
+/* Desktop and phone apps: their own tab bar replaces the top bar. */
+.desktop .topbar, .mobile-app .topbar { display: none; }
+.desktop body, .mobile-app body { background-attachment: scroll; }
+
+/* Phone app */
+.mobile-app body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+.mobile-app .file-actions .keep { display: inline-grid; }
+.mobile-app .back { margin-top: 14px; }
+.mobile-app .t-title { font-size: 22px; }
+.mobile-app .file { padding-left: 14px; }
+.mobile-app .file-actions .icon-btn { width: 40px; height: 40px; }

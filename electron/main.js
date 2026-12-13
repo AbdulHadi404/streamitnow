@@ -9,16 +9,21 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.join(here, '..')
-const BUNDLE_ID = 'app.playhex.desktop' // keep in sync with build.appId in package.json
+const APP_NAME = 'StreamItNow'
+const BUNDLE_ID = 'app.streamitnow.desktop' // keep in sync with build.appId in package.json
 const STRIP_H = 40 // height of the tab strip
 
 // ---------- leave nothing behind ----------
 // Everything Electron would normally keep in ~/Library (profile, caches, GPU shaders, crash
 // dumps, logs) goes into one throwaway folder that is deleted after the app exits.
 // The ".noindex" suffix keeps Spotlight from indexing it.
-const TMP_ROOT = path.join(app.getPath('temp'), 'playhex.noindex')
+const TMP_ROOT = path.join(app.getPath('temp'), 'streamitnow.noindex')
 const UI_DIR = path.join(TMP_ROOT, 'ui')
 const TABS_DIR = path.join(TMP_ROOT, 'tabs') // only used for torrents too big to keep in RAM
+// Pinned tabs are the one thing kept between runs: each has a folder with its torrent, the pieces
+// it downloaded and tab.json. Unpinning or closing the tab deletes its folder.
+const SUPPORT_DIR = path.join(app.getPath('appData'), APP_NAME)
+const PINNED_DIR = path.join(SUPPORT_DIR, 'Pinned.noindex')
 app.setPath('userData', UI_DIR)
 app.setPath('sessionData', UI_DIR)
 app.setPath('crashDumps', path.join(UI_DIR, 'crashes'))
@@ -27,14 +32,14 @@ app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
 app.commandLine.appendSwitch('disable-http-cache')
 
 if (!app.requestSingleInstanceLock()) {
-  // Another Playhex is running and owns the throwaway folder: just hand over and leave.
+  // Another StreamItNow is running and owns the throwaway folder: just hand over and leave.
   app.exit(0)
 } else {
   start()
 }
 
 function start () {
-  /** id -> { id, view, engine, port, dir, input, title, loading, audible, closing, saves:Set<fn> } */
+  /** id -> { id, view, engine, port, dir, pinDir, pinned, input, restore, title, loading, audible, closing, saves:Set<fn> } */
   const tabs = new Map()
   let order = []
   let activeId = null
@@ -51,11 +56,7 @@ function start () {
   fs.mkdirSync(TABS_DIR, { recursive: true })
 
   nativeTheme.themeSource = 'dark'
-  app.setAboutPanelOptions({
-    applicationName: 'Playhex',
-    applicationVersion: app.getVersion(),
-    credits: 'Stream torrents in tabs. Closing a tab clears everything it downloaded.',
-  })
+  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() })
 
   function hardenSession (ses) {
     const allowed = new Set(['fullscreen', 'clipboard-sanitized-write'])
@@ -76,8 +77,8 @@ function start () {
   const tabFor = sender => [...tabs.values()].find(t => t.view.webContents === sender) || null
   const activeTab = () => tabs.get(activeId) || null
   const cleanTitle = t => {
-    const s = String(t || '').replace(/\s*·\s*Playhex$/, '').trim()
-    return !s || s === 'Playhex' ? 'New Tab' : s
+    const s = String(t || '').replace(/\s*·\s*StreamItNow$/, '').trim()
+    return !s || s === APP_NAME ? 'New Tab' : s
   }
 
   // Tab events can still fire while the app is shutting down, after the window is gone.
@@ -88,11 +89,13 @@ function start () {
     strip.webContents.send('state', {
       tabs: order.map(id => {
         const t = tabs.get(id)
-        return { id, title: t.title, loading: t.loading, audible: t.audible, crashed: !!t.crashed }
+        return { id, title: t.title, loading: t.loading, audible: t.audible, crashed: !!t.crashed, pinned: t.pinned }
       }),
       active: activeId,
       fullscreen: win?.isFullScreen() || false,
     })
+    const item = Menu.getApplicationMenu()?.getMenuItemById('pin')
+    if (item) item.checked = !!activeTab()?.pinned
   }
 
   function layout () {
@@ -108,8 +111,8 @@ function start () {
     }
   }
 
-  function createTab ({ input = null, activate = true } = {}) {
-    const id = crypto.randomBytes(6).toString('hex')
+  function createTab ({ input = null, activate = true, restore = null } = {}) {
+    const id = restore?.id || crypto.randomBytes(6).toString('hex')
     // No "persist:" prefix: the tab's cookies, storage and cache live in memory only.
     const partition = `tab-${id}`
     hardenSession(session.fromPartition(partition))
@@ -123,9 +126,14 @@ function start () {
       },
     })
     view.setBackgroundColor('#0a0b10')
-    const tab = { id, view, partition, engine: null, port: null, dir: path.join(TABS_DIR, id), input, title: 'New Tab', loading: true, audible: false, closing: false, saves: new Set() }
+    const tab = {
+      id, view, partition, engine: null, port: null, dir: path.join(TABS_DIR, id), pinDir: path.join(PINNED_DIR, id),
+      pinned: !!restore, input, restore, title: restore?.title || 'New Tab', loading: true, audible: false, closing: false, saves: new Set(),
+    }
     tabs.set(id, tab)
-    order.push(id)
+    // Pinned tabs stay together at the start of the strip.
+    if (tab.pinned) order.splice(order.filter(x => tabs.get(x)?.pinned).length, 0, id)
+    else order.push(id)
     win.contentView.addChildView(view)
     wireTab(tab)
     view.webContents.loadFile(path.join(here, 'shell', 'loading.html'))
@@ -166,11 +174,13 @@ function start () {
   }
 
   function startEngine (tab) {
-    const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', WORK_DIR: tab.dir }
-    if (caps) env.PEERPLAY_CAPS = JSON.stringify(caps)
+    const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', WORK_DIR: tab.dir, PIN_DIR: tab.pinDir }
+    if (tab.restore) env.RESTORE = '1'
+    if (!app.isPackaged) env.STREAMITNOW_TEST = '1' // sample videos while developing
+    if (caps) env.ENGINE_CAPS = JSON.stringify(caps)
     const engine = utilityProcess.fork(path.join(root, 'server', 'index.js'), [], {
       env,
-      serviceName: 'Playhex Tab Engine',
+      serviceName: 'StreamItNow Tab Engine',
       stdio: app.isPackaged ? 'ignore' : 'inherit',
     })
     tab.engine = engine
@@ -178,6 +188,7 @@ function start () {
       if (msg?.type !== 'ready' || tab.closing) return
       caps ||= msg.caps
       tab.port = msg.port
+      if (tab.pinned) engine.postMessage({ type: 'pin' })
       tab.view.webContents.loadURL(`http://127.0.0.1:${msg.port}/`)
     })
     engine.on('exit', () => {
@@ -233,9 +244,85 @@ function start () {
     pushState()
     await stopEngine(tab)
     await fs.promises.rm(tab.dir, { recursive: true, force: true })
+    await fs.promises.rm(tab.pinDir, { recursive: true, force: true })
     const ses = session.fromPartition(tab.partition)
     await ses.clearStorageData().catch(() => {})
     await ses.clearCache().catch(() => {})
+  }
+
+  // ---------- pinned tabs ----------
+
+  /** What the page needs to come back the same way: where it was and the saved play positions. */
+  async function pageState (tab) {
+    if (!tab.port || tab.view.webContents.isDestroyed()) return tab.restore?.page || null
+    return tab.view.webContents.executeJavaScript(`({
+      route: location.hash.replace(/^(#\\/t\\/[^/]+)\\/.*$/, '$1'),
+      storage: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('streamitnow:pos:')).map(k => [k, localStorage.getItem(k)])),
+    })`).catch(() => tab.restore?.page || null)
+  }
+
+  async function writePinRecord (tab) {
+    if (!tab.pinned) return
+    const record = { id: tab.id, title: tab.title, order: order.indexOf(tab.id), page: await pageState(tab) }
+    await fs.promises.mkdir(tab.pinDir, { recursive: true })
+    await fs.promises.writeFile(path.join(tab.pinDir, 'tab.json'), JSON.stringify(record))
+  }
+
+  async function setPinned (id, on) {
+    const tab = tabs.get(id)
+    if (!alive() || !tab || tab.closing || tab.pinned === on) return
+    tab.pinned = on
+    order = order.filter(x => x !== id)
+    order.splice(order.filter(x => tabs.get(x).pinned).length, 0, id)
+    pushState()
+    try { tab.engine?.postMessage({ type: on ? 'pin' : 'unpin' }) } catch {}
+    if (on) await writePinRecord(tab)
+    // Unpinned: forget the record now. Kept pieces stay until the tab closes or the app quits,
+    // since the engine may still be reading them.
+    else await fs.promises.rm(path.join(tab.pinDir, 'tab.json'), { force: true })
+  }
+
+  /** Ask a pinned tab's engine to copy what it downloaded into its pinned folder. */
+  function persistEngine (tab) {
+    const engine = tab.engine
+    if (!engine) return Promise.resolve()
+    return new Promise(resolve => {
+      const giveUp = setTimeout(resolve, 120_000)
+      const onMsg = msg => {
+        if (msg?.type !== 'persisted') return
+        clearTimeout(giveUp)
+        engine.off('message', onMsg)
+        resolve()
+      }
+      engine.on('message', onMsg)
+      engine.once('exit', () => { clearTimeout(giveUp); resolve() })
+      try { engine.postMessage({ type: 'persist' }) } catch { resolve() }
+    })
+  }
+
+  function readPinRecords () {
+    let names = []
+    try { names = fs.readdirSync(PINNED_DIR) } catch { return [] }
+    const records = []
+    for (const name of names) {
+      const dir = path.join(PINNED_DIR, name)
+      try {
+        const r = JSON.parse(fs.readFileSync(path.join(dir, 'tab.json'), 'utf8'))
+        if (r.id === name && /^[a-f0-9]{12}$/.test(name)) { records.push(r); continue }
+      } catch {}
+      fs.rmSync(dir, { recursive: true, force: true }) // a tab that was unpinned or never finished pinning
+    }
+    return records.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  }
+
+  function showTabMenu (id) {
+    const tab = tabs.get(id)
+    if (!tab) return
+    Menu.buildFromTemplate([
+      { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', click: () => setPinned(id, !tab.pinned) },
+      { type: 'separator' },
+      { label: 'Close Tab', click: () => closeTab(id) },
+    ]).popup({ window: win })
   }
 
   function cycle (step) {
@@ -272,12 +359,19 @@ function start () {
   ipcMain.on('strip:close', (e, id) => { if (e.sender === strip.webContents) closeTab(String(id)) })
   ipcMain.on('strip:activate', (e, id) => { if (e.sender === strip.webContents) activateTab(String(id)) })
   ipcMain.on('strip:ready', e => { if (e.sender === strip.webContents) pushState() })
+  ipcMain.on('strip:menu', (e, id) => { if (e.sender === strip.webContents) showTabMenu(String(id)) })
   ipcMain.handle('tab:take-input', e => {
     const tab = tabFor(e.sender)
     if (!tab) return null
     const input = tab.input
     tab.input = null
     return input
+  })
+  ipcMain.handle('tab:take-restore', e => {
+    const tab = tabFor(e.sender)
+    const page = tab?.restore?.page || null
+    if (tab?.restore) tab.restore.page = null
+    return page
   })
 
   // ---------- saving a copy ----------
@@ -294,7 +388,7 @@ function start () {
     const send = data => {
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.send('save-progress', { id, name: shown, ...data })
     }
-    const part = `${filePath}.playhex-part`
+    const part = `${filePath}.part`
     const out = fs.createWriteStream(part)
     let finished = false
     const abort = (message = null) => {
@@ -363,25 +457,28 @@ function start () {
    * Chromium and macOS write a few last files while the app shuts down, so the final sweep runs
    * in a tiny detached shell that waits for this process to be gone first.
    */
-  function scheduleFinalSweep () {
-    const targets = [TMP_ROOT]
+  function scheduleFinalSweep (unpinned) {
+    const targets = [TMP_ROOT, ...unpinned]
+    const q = p => `"${p}"`
+    // The app's own Application Support folder only ever holds the pinned tabs; anything else goes.
+    const keepPinned = [
+      `find ${q(SUPPORT_DIR)} -mindepth 1 -maxdepth 1 ! -name Pinned.noindex -exec rm -rf {} + 2>/dev/null`,
+      `rmdir ${q(PINNED_DIR)} ${q(SUPPORT_DIR)} 2>/dev/null`,
+    ]
     let extra = ''
     if (app.isPackaged) {
-      // The helper processes get bundle ids of their own (app.playhex.desktop.helper, …), hence the globs.
+      // The helper processes get bundle ids of their own (app.streamitnow.desktop.helper, …), hence the globs.
       const lib = path.join(os.homedir(), 'Library')
       const dirs = ['Saved Application State', 'Caches', 'HTTPStorages', 'WebKit'].map(d => `"${path.join(lib, d)}/${BUNDLE_ID}"*`)
-      targets.push(
-        path.join(lib, 'Application Support', app.getName()),
-        path.join(lib, 'Logs', app.getName()),
-      )
+      targets.push(path.join(lib, 'Logs', APP_NAME))
       extra = [
         `defaults delete ${BUNDLE_ID} >/dev/null 2>&1`,
         `rm -rf ${dirs.join(' ')} "${path.join(lib, 'Preferences')}/${BUNDLE_ID}"*.plist`,
         `rm -rf "$(getconf DARWIN_USER_CACHE_DIR)${BUNDLE_ID}"* "$(getconf DARWIN_USER_TEMP_DIR)${BUNDLE_ID}"*`,
       ].join('; ')
     }
-    const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ${extra}; rm -rf "$@"`
-    spawn('/bin/sh', ['-c', script, 'playhex-sweep', ...targets], { detached: true, stdio: 'ignore' }).unref()
+    const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ${extra}; rm -rf "$@"; ${keepPinned.join('; ')}`
+    spawn('/bin/sh', ['-c', script, 'streamitnow-sweep', ...targets], { detached: true, stdio: 'ignore' }).unref()
   }
 
   async function wipeAndExit () {
@@ -389,15 +486,19 @@ function start () {
     quitting = true
     // Whatever happens below, the app must still exit and the final sweep must still run.
     const step = async fn => { try { await fn() } catch (err) { console.error('[quit]', err) } }
+    const all = [...tabs.values()]
+    // Pinned tabs: save where each page was, then let its engine copy its pieces to the pinned folder.
+    await step(() => Promise.all(all.filter(t => t.pinned).map(t => writePinRecord(t))))
     await step(() => win?.hide())
-    await step(() => Promise.all([...tabs.values()].map(t => {
+    await step(() => Promise.all(all.map(async t => {
       t.closing = true
       for (const abort of t.saves) abort()
+      if (t.pinned) await persistEngine(t)
       return stopEngine(t)
     })))
     await step(() => fs.rmSync(TABS_DIR, { recursive: true, force: true }))
     await step(clearClipboardTraces)
-    await step(scheduleFinalSweep)
+    await step(() => scheduleFinalSweep(all.filter(t => !t.pinned).map(t => t.pinDir)))
     wiped = true
     app.exit(0)
   }
@@ -411,7 +512,7 @@ function start () {
   // that happen while quitting are only logged.
   process.on('uncaughtException', err => {
     console.error(err)
-    if (!quitting) dialog.showErrorBox('Playhex ran into a problem', String(err?.stack || err))
+    if (!quitting) dialog.showErrorBox(`${APP_NAME} ran into a problem`, String(err?.stack || err))
   })
   process.on('SIGINT', () => wipeAndExit())
   process.on('SIGTERM', () => wipeAndExit())
@@ -433,7 +534,9 @@ function start () {
           { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
           { label: 'Open .torrent File…', accelerator: 'CmdOrCtrl+O', click: openTorrentFile },
           { type: 'separator' },
-          { label: 'Close Tab and Wipe', accelerator: 'CmdOrCtrl+W', click: () => activeId && closeTab(activeId) },
+          { id: 'pin', label: 'Pin Tab', type: 'checkbox', click: item => activeId && setPinned(activeId, item.checked) },
+          { type: 'separator' },
+          { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => activeId && closeTab(activeId) },
         ],
       },
       { role: 'editMenu' },
@@ -475,7 +578,7 @@ function start () {
       height: 860,
       minWidth: 760,
       minHeight: 520,
-      title: 'Playhex',
+      title: APP_NAME,
       backgroundColor: '#0a0b10',
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 15, y: 14 },
@@ -515,7 +618,10 @@ function start () {
       wipeAndExit()
     })
 
-    createTab()
+    const pinned = readPinRecords()
+    for (const record of pinned) createTab({ restore: record, activate: false })
+    if (pinned.length) activateTab(order[0])
+    else createTab()
     layout()
   })
 }

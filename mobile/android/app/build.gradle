@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.streamitnow'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'app.streamitnow'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        // Phones are arm64; x86_64 is for the emulator.
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+
+    signingConfigs {
+        // A local key so the release build installs on a phone directly (keystore made by mobile/scripts/build-android.sh).
+        local {
+            storeFile file('../local.keystore')
+            storePassword 'streamitnow'
+            keyAlias 'streamitnow'
+            keyPassword 'streamitnow'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.local
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging true }
+    }
+}
+
+dependencies {
+    implementation files('libs/engine.aar')
+    implementation 'org.videolan.android:libvlc-all:3.7.8'
+}

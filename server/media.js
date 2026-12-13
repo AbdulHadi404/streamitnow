@@ -19,8 +19,8 @@ function run (cmd, args, opts = {}) {
 
 export async function detectCapabilities () {
   // The desktop app probes once and hands the result to every new tab's engine.
-  if (process.env.PEERPLAY_CAPS) {
-    try { return Object.assign(caps, JSON.parse(process.env.PEERPLAY_CAPS)) } catch {}
+  if (process.env.ENGINE_CAPS) {
+    try { return Object.assign(caps, JSON.parse(process.env.ENGINE_CAPS)) } catch {}
   }
   caps.ffmpeg = await run('ffprobe', ['-version']).then(() => true, () => false)
   if (caps.ffmpeg && process.platform === 'darwin') {

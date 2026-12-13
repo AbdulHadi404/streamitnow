@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld('shell', {
   newTab: () => ipcRenderer.send('tab:new', null),
   closeTab: id => ipcRenderer.send('strip:close', id),
   activate: id => ipcRenderer.send('strip:activate', id),
+  menu: id => ipcRenderer.send('strip:menu', id),
 })
