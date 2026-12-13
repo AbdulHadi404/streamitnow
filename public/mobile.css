@@ -1,5 +1,5 @@
 /* Phone app: tab bar and tab list (public/mobile.html). The tab pages use styles.css. */
-:root { --bg: #0a0b10; --bar: #0d0e14; --row: #14161f; --row-active: #1f2230; --line: rgba(255, 255, 255, 0.08); --text: #eef0f6; --muted: #8a90a2; --accent: #8b7bff; --danger: #ff5f6d; }
+:root { color-scheme: dark; --bg: #151515; --bar: #1a1a1a; --row: #1f1f1f; --pressed: #2a2a2a; --line: rgba(255, 255, 255, 0.08); --text: #ececec; --text-2: #a3a3a3; --accent: #ff7a1a; --primary: #ececec; --on-primary: #141414; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, Roboto, sans-serif; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -7,30 +7,32 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 [hidden] { display: none !important; }
 
 body { display: flex; flex-direction: column; }
-.bar { flex: none; display: flex; align-items: center; gap: 4px; height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); background: var(--bar); border-bottom: 1px solid var(--line); }
-.bar-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { flex: none; display: flex; align-items: center; gap: 2px; height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); background: var(--bar); border-bottom: 1px solid var(--line); }
+.bar-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-title #title { overflow: hidden; text-overflow: ellipsis; }
-.pin { display: inline-grid; color: var(--accent); flex: none; }
-.pin svg { width: 15px; height: 15px; }
-.bar-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--text); }
-.bar-btn:active { background: var(--row); }
-.bar-btn.count span { min-width: 24px; height: 24px; padding: 0 5px; display: grid; place-items: center; border: 2px solid currentColor; border-radius: 7px; font-size: 13px; font-weight: 700; }
+.pin { display: inline-grid; color: var(--text-2); flex: none; }
+.pin svg { width: 14px; height: 14px; }
+.bar-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; color: var(--text); }
+.bar-btn:active { background: var(--pressed); }
+.bar-btn.count span { min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border: 1.75px solid currentColor; border-radius: 6px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .frames { flex: 1; position: relative; }
 .frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
 
 .sheet { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); }
-.sheet-head b { font-size: 17px; }
-.link { color: var(--accent); font-weight: 600; height: 44px; padding: 0 4px; }
-.sheet-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px; display: grid; gap: 8px; align-content: start; }
-.row { display: flex; align-items: center; gap: 4px; min-height: 60px; padding: 8px 6px 8px 14px; border-radius: 12px; background: var(--row); border: 1px solid transparent; }
-.row.active { background: var(--row-active); border-color: rgba(139, 123, 255, 0.45); }
+.sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.sheet-head b { font-size: 16px; font-weight: 600; }
+.link { color: var(--accent); font-weight: 600; height: 44px; padding: 0 8px; }
+.sheet-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px; display: grid; gap: 8px; align-content: start; }
+.row { display: flex; align-items: center; gap: 2px; min-height: 56px; padding: 6px 4px 6px 14px; border-radius: 10px; background: var(--row); box-shadow: inset 0 0 0 1px var(--line); }
+.row.active { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .row-main { flex: 1; min-width: 0; }
-.row-title { display: flex; align-items: center; gap: 6px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-.row-btn { height: 40px; padding: 0 12px; border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 550; }
-.row-btn:active { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.row-title { display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { color: var(--text-2); font-size: 12px; margin-top: 2px; }
+.row-btn { height: 40px; padding: 0 12px; border-radius: 8px; color: var(--text-2); font-size: 14px; font-weight: 500; }
+.row-btn:active { background: var(--pressed); color: var(--text); }
 .row-btn.icon { width: 40px; padding: 0; display: grid; place-items: center; }
+.row-btn.icon svg { width: 18px; height: 18px; }
 .sheet-foot { flex: none; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-.new-btn { width: 100%; height: 48px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 650; }
+.new-btn { width: 100%; height: 46px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.new-btn:active { background: #d6d6d6; }

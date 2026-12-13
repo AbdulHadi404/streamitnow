@@ -307,12 +307,10 @@ function torrentView (hash) {
           const dir = f.path.includes('/') ? f.path.slice(f.path.indexOf('/') + 1, f.path.lastIndexOf('/') + 1) : ''
           return `
           <div class="file ${isPlayable(f) ? 'playable' : ''}" data-index="${f.index}">
-            <div class="file-icon k-${f.kind}">${icon(f.kind)}</div>
-            <div class="file-main">
-              ${isPlayable(f) ? `<a class="file-name" href="#/t/${hash}/${f.index}">` : '<div class="file-name">'}${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.name)}${isPlayable(f) ? '</a>' : '</div>'}
-              <div class="file-meta"><span>${formatBytes(f.length)}</span><span class="file-pct"></span></div>
-              <div class="bar thin"><i></i></div>
-            </div>
+            <span class="file-icon k-${f.kind}">${icon(f.kind)}</span>
+            ${isPlayable(f) ? `<a class="file-name" href="#/t/${hash}/${f.index}" title="${esc(f.path)}">` : `<span class="file-name" title="${esc(f.path)}">`}${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.name)}${isPlayable(f) ? '</a>' : '</span>'}
+            <span class="file-size">${formatBytes(f.length)}</span>
+            <span class="file-progress"><span class="bar"><i></i></span><span class="file-pct"></span></span>
             <div class="file-actions">
               ${isPlayable(f) ? `<a class="icon-btn play" href="#/t/${hash}/${f.index}" title="Play">${icon('play')}</a>` : ''}
               ${canSave ? `<button class="icon-btn" data-act="save" title="Save a copy…">${icon('download')}</button>` : ''}
@@ -337,6 +335,7 @@ function torrentView (hash) {
       row.querySelector('.bar i').style.width = `${(f.progress * 100).toFixed(1)}%`
       row.querySelector('.file-pct').textContent = f.progress >= 1 ? 'Downloaded' : f.progress > 0 ? `${(f.progress * 100).toFixed(1)}%` : ''
       row.querySelector('.keep').classList.toggle('on', f.keep)
+      row.classList.toggle('started', f.progress > 0)
       row.classList.toggle('done', f.progress >= 1)
     }
   }

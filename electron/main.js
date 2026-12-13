@@ -142,7 +142,7 @@ function start () {
         spellcheck: false,
       },
     })
-    view.setBackgroundColor('#0a0b10')
+    view.setBackgroundColor('#151515')
     const tab = {
       id, view, partition, engine: null, port: null, dir: path.join(TABS_DIR, id), pinDir: path.join(PINNED_DIR, id),
       pinned: !!restore, input, restore, title: restore?.title || 'New Tab', loading: true, audible: false, closing: false, saves: new Set(),
@@ -561,7 +561,8 @@ function start () {
         `rm -rf "$(getconf DARWIN_USER_CACHE_DIR)${BUNDLE_ID}"* "$(getconf DARWIN_USER_TEMP_DIR)${BUNDLE_ID}"*`,
       ].join('; ')
     }
-    const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; ${extra}; rm -rf "$@"; ${keepPinned.join('; ')}`
+    // Empty parts are left out: "done; ; rm" would be a shell syntax error and nothing would be deleted.
+    const script = [`while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done`, extra, 'rm -rf "$@"', ...keepPinned].filter(Boolean).join('; ')
     spawn('/bin/sh', ['-c', script, 'streamitnow-sweep', ...targets], { detached: true, stdio: 'ignore' }).unref()
   }
 
@@ -681,7 +682,7 @@ function start () {
       minWidth: 760,
       minHeight: 520,
       title: APP_NAME,
-      backgroundColor: '#0a0b10',
+      backgroundColor: '#151515',
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 15, y: 14 },
       show: false,
@@ -696,7 +697,7 @@ function start () {
       },
     })
     hardenSession(session.fromPartition('shell'))
-    strip.setBackgroundColor('#0d0e14')
+    strip.setBackgroundColor('#1c1c1c')
     strip.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     strip.webContents.on('will-navigate', e => e.preventDefault())
     strip.webContents.on('before-input-event', (e, input) => onKey(e, input))

@@ -44,6 +44,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 extension UIColor {
-    static let appBackground = UIColor(red: 11 / 255, green: 12 / 255, blue: 18 / 255, alpha: 1)
-    static let appAccent = UIColor(red: 139 / 255, green: 123 / 255, blue: 255 / 255, alpha: 1)
+    static let appBackground = UIColor(red: 21 / 255, green: 21 / 255, blue: 21 / 255, alpha: 1)
+    static let appAccent = UIColor(red: 255 / 255, green: 122 / 255, blue: 26 / 255, alpha: 1)
 }

@@ -126,7 +126,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:max="1000"
-                android:progressTint="#8B7BFF"
+                android:progressTint="#FF7A1A"
                 android:thumbTint="#FFFFFF" />
 
             <TextView

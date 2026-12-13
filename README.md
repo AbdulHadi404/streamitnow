@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbdulHadi404/streamitnow/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AbdulHadi404/streamitnow?style=flat-square&color=7C6CF5"></a>
-  <a href="https://github.com/AbdulHadi404/streamitnow/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/AbdulHadi404/streamitnow/total?style=flat-square&color=7C6CF5"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-7C6CF5?style=flat-square"></a>
+  <a href="https://github.com/AbdulHadi404/streamitnow/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AbdulHadi404/streamitnow?style=flat-square&color=FF7A1A"></a>
+  <a href="https://github.com/AbdulHadi404/streamitnow/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/AbdulHadi404/streamitnow/total?style=flat-square&color=FF7A1A"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-FF7A1A?style=flat-square"></a>
   <a href="https://github.com/AbdulHadi404/streamitnow/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/AbdulHadi404/streamitnow?style=flat-square&color=F7B53B"></a>
 </p>
 

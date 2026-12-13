@@ -52,9 +52,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0D0E14"));
+        root.setBackgroundColor(Color.parseColor("#1A1A1A"));
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0A0B10"));
+        web.setBackgroundColor(Color.parseColor("#151515"));
         root.addView(web);
         setContentView(root);
         // Keep the page clear of the status and navigation bars.
