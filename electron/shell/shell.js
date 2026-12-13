@@ -7,6 +7,11 @@ const ICONS = {
   warn: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>'),
   close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
 }
+// macOS draws the window buttons over the left end of the strip; other systems keep a title bar.
+const IS_MAC = window.shell.platform === 'darwin'
+const MOD = IS_MAC ? '⌘' : 'Ctrl+'
+document.body.classList.add(IS_MAC ? 'mac' : 'other')
+document.getElementById('new').title = `New tab (${MOD}T)`
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 window.shell.onState(state => {
@@ -15,7 +20,7 @@ window.shell.onState(state => {
     <div class="tab ${t.id === state.active ? 'active' : ''} ${t.crashed ? 'crashed' : ''} ${t.pinned ? 'pinned' : ''}" data-id="${t.id}" title="${esc(t.title)}${t.pinned ? ' (pinned)' : ''}">
       <span class="ic">${t.crashed ? ICONS.warn : t.loading ? '<span class="spinner"></span>' : t.audible ? ICONS.audio : t.pinned ? ICONS.pin : ICONS.logo}</span>
       <span class="title">${esc(t.title)}</span>
-      ${t.pinned ? '' : `<button class="close" data-close title="Close tab (⌘W)">${ICONS.close}</button>`}
+      ${t.pinned ? '' : `<button class="close" data-close title="Close tab (${MOD}W)">${ICONS.close}</button>`}
     </div>`).join('')
 })
 

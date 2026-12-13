@@ -12,23 +12,34 @@ const root = path.join(here, '..')
 const APP_NAME = 'StreamItNow'
 const BUNDLE_ID = 'app.streamitnow.desktop' // keep in sync with build.appId in package.json
 const STRIP_H = 40 // height of the tab strip
+const IS_MAC = process.platform === 'darwin'
+const IS_WIN = process.platform === 'win32'
 
 // ---------- leave nothing behind ----------
-// Everything Electron would normally keep in ~/Library (profile, caches, GPU shaders, crash
+// Everything Electron would normally keep in the user's profile (caches, GPU shaders, crash
 // dumps, logs) goes into one throwaway folder that is deleted after the app exits.
-// The ".noindex" suffix keeps Spotlight from indexing it.
-const TMP_ROOT = path.join(app.getPath('temp'), 'streamitnow.noindex')
+// The ".noindex" suffix keeps Spotlight from indexing it. /tmp is shared on Linux, so the
+// folder there carries the user id.
+const TMP_ROOT = path.join(app.getPath('temp'), process.platform === 'linux' ? `streamitnow-${os.userInfo().uid}` : 'streamitnow.noindex')
 const UI_DIR = path.join(TMP_ROOT, 'ui')
 const TABS_DIR = path.join(TMP_ROOT, 'tabs') // only used for torrents too big to keep in RAM
 // Pinned tabs are the one thing kept between runs: each has a folder with its torrent, the pieces
 // it downloaded and tab.json. Unpinning or closing the tab deletes its folder.
-const SUPPORT_DIR = path.join(app.getPath('appData'), APP_NAME)
+// macOS: ~/Library/Application Support. Windows: %LOCALAPPDATA% (pieces are too big for a
+// roaming profile). Linux: ~/.local/share.
+const SUPPORT_DIR = path.join(
+  IS_WIN ? (process.env.LOCALAPPDATA || app.getPath('appData'))
+    : process.platform === 'linux' ? (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'))
+      : app.getPath('appData'),
+  APP_NAME)
 const PINNED_DIR = path.join(SUPPORT_DIR, 'Pinned.noindex')
 app.setPath('userData', UI_DIR)
 app.setPath('sessionData', UI_DIR)
 app.setPath('crashDumps', path.join(UI_DIR, 'crashes'))
 app.setPath('logs', path.join(UI_DIR, 'logs'))
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
+// Linux: Mesa keeps its own shader cache in ~/.cache/mesa_shader_cache (the GPU process inherits this).
+if (process.platform === 'linux') process.env.MESA_SHADER_CACHE_DISABLE = 'true'
 app.commandLine.appendSwitch('disable-http-cache')
 
 if (!app.requestSingleInstanceLock()) {
@@ -52,27 +63,35 @@ function start () {
   const savedFiles = new Map() // save id -> path, for "Show in Finder"
 
   // ---------- magnet links and .torrent files from other apps ----------
-  // macOS hands them over with these events: magnet links clicked in a browser, .torrent files
-  // opened from Finder or a download list. At launch they arrive before the window exists.
+  // Magnet links clicked in a browser, .torrent files opened from a file manager or a download
+  // list. macOS hands them over with the open-url and open-file events; Windows and Linux put
+  // them on the command line (of this process, or of a second launch that hands over to us).
+  // At launch they arrive before the window exists.
   let queued = [] // null once the window is up
   const fromOutside = input => queued ? queued.push(input) : openInput(input)
-  app.on('open-url', (e, url) => {
-    e.preventDefault()
-    if (/^magnet:\?/i.test(url) && url.length < 20_000) fromOutside(url)
-  })
-  app.on('open-file', (e, file) => {
-    e.preventDefault()
+  const openMagnet = url => { if (/^magnet:\?/i.test(url) && url.length < 20_000) fromOutside(url) }
+  function openTorrentPath (file) {
     if (!/\.torrent$/i.test(file)) return
     fs.promises.readFile(file)
       .then(buf => { if (buf.length < 20 * 2 ** 20) fromOutside(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)) })
       .catch(() => {})
-  })
+  }
+  const openArgs = argv => {
+    for (const arg of argv.slice(1)) {
+      if (/^magnet:\?/i.test(arg)) openMagnet(arg)
+      else if (/\.torrent$/i.test(arg) && path.isAbsolute(arg)) openTorrentPath(arg)
+    }
+  }
+  app.on('open-url', (e, url) => { e.preventDefault(); openMagnet(url) })
+  app.on('open-file', (e, file) => { e.preventDefault(); openTorrentPath(file) })
+  if (!IS_MAC) openArgs(process.argv)
 
   // Crash leftovers from a previous run (we hold the single-instance lock, so nobody else uses them).
   fs.rmSync(TABS_DIR, { recursive: true, force: true })
   fs.mkdirSync(TABS_DIR, { recursive: true })
 
   nativeTheme.themeSource = 'dark'
+  if (IS_WIN) app.setAppUserModelId(BUNDLE_ID) // matches the installer's shortcuts
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() })
 
   function hardenSession (ses) {
@@ -405,7 +424,7 @@ function start () {
   ipcMain.on('tab:save', async (e, { path: urlPath, name } = {}) => {
     const tab = tabFor(e.sender)
     if (!tab?.port || typeof urlPath !== 'string' || !/^\/(stream|api\/torrents)\//.test(urlPath)) return
-    const safe = String(name || 'download').replace(/[/\\:]/g, '_').slice(0, 200) || 'download'
+    const safe = String(name || 'download').replace(/[/\\:*?"<>|\x00-\x1f]/g, '_').slice(0, 200) || 'download'
     const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safe) })
     if (canceled || !filePath || tab.closing) return
     const id = crypto.randomBytes(5).toString('hex')
@@ -523,11 +542,50 @@ function start () {
   }
 
   function makeDefaultTorrentApp () {
+    // The AppImage is not installed anywhere, so the desktop needs a launcher entry for it first.
+    if (process.platform === 'linux' && process.env.APPIMAGE) writeAppImageLauncher()
     app.setAsDefaultProtocolClient('magnet')
-    // Electron has no call for file types, LaunchServices does.
-    const js = `ObjC.import('CoreServices'); $.LSSetDefaultRoleHandlerForContentType($('org.bittorrent.torrent'), $.kLSRolesAll, $('${BUNDLE_ID}'))`
-    spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { stdio: 'ignore' }).on('exit', refreshDefaultItem)
+    // Electron has no call for file types. On Windows the installer registers .torrent files.
+    if (IS_MAC) {
+      const js = `ObjC.import('CoreServices'); $.LSSetDefaultRoleHandlerForContentType($('org.bittorrent.torrent'), $.kLSRolesAll, $('${BUNDLE_ID}'))`
+      spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { stdio: 'ignore' }).on('exit', refreshDefaultItem).on('error', () => {})
+    } else if (process.platform === 'linux') {
+      spawn('xdg-mime', ['default', 'streamitnow.desktop', 'x-scheme-handler/magnet', 'application/x-bittorrent'], { stdio: 'ignore' })
+        .on('exit', refreshDefaultItem).on('error', () => {})
+    }
     refreshDefaultItem()
+  }
+
+  /** Linux, AppImage only: if a launcher entry was written for this AppImage before it was moved, point it at the new place. */
+  function followMovedAppImage () {
+    const entry = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications', 'streamitnow.desktop')
+    fs.promises.readFile(entry, 'utf8')
+      .then(text => { if (/\.AppImage/i.test(text) && !text.includes(process.env.APPIMAGE)) writeAppImageLauncher() })
+      .catch(() => {})
+  }
+
+  /** Linux, AppImage only: ~/.local/share/applications/streamitnow.desktop pointing at this AppImage. */
+  function writeAppImageLauncher () {
+    try {
+      const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')
+      const iconDir = path.join(data, 'icons', 'hicolor', '256x256', 'apps')
+      fs.mkdirSync(iconDir, { recursive: true })
+      fs.copyFileSync(path.join(here, 'window-icon.png'), path.join(iconDir, 'streamitnow.png'))
+      // Quoted only when needed: xdg-open's fallback mode (no GNOME/KDE) can't read a quoted path.
+      const file = process.env.APPIMAGE
+      const exec = /^[/0-9A-Za-z._+-]+$/.test(file) ? file : `"${file.replace(/(["`$\\])/g, '\\$1').replace(/%/g, '%%')}"`
+      const entry = [
+        '[Desktop Entry]', `Name=${APP_NAME}`, 'Comment=Stream torrents in tabs', `Exec=${exec} %U`,
+        'Icon=streamitnow', 'Type=Application', 'Terminal=false', 'Categories=AudioVideo;',
+        'MimeType=x-scheme-handler/magnet;application/x-bittorrent;', 'StartupWMClass=streamitnow', '', // Electron's WM class comes from desktopName in package.json
+      ].join('\n')
+      const apps = path.join(data, 'applications')
+      fs.mkdirSync(apps, { recursive: true })
+      fs.writeFileSync(path.join(apps, 'streamitnow.desktop'), entry)
+      spawn('update-desktop-database', [apps], { stdio: 'ignore' }).on('error', () => {})
+    } catch (err) {
+      console.error('[default app]', err)
+    }
   }
 
   // ---------- quitting: wipe everything ----------
@@ -538,19 +596,20 @@ function start () {
   }
 
   /**
-   * Chromium and macOS write a few last files while the app shuts down, so the final sweep runs
-   * in a tiny detached shell that waits for this process to be gone first.
+   * Chromium and the OS write a few last files while the app shuts down, so the final sweep runs
+   * in a small detached process that waits for this one to be gone first.
    */
   function scheduleFinalSweep (unpinned) {
     const targets = [TMP_ROOT, ...unpinned]
+    if (IS_WIN) return sweepWindows(targets)
     const q = p => `"${p}"`
-    // The app's own Application Support folder only ever holds the pinned tabs; anything else goes.
+    // The app's own support folder only ever holds the pinned tabs; anything else goes.
     const keepPinned = [
       `find ${q(SUPPORT_DIR)} -mindepth 1 -maxdepth 1 ! -name Pinned.noindex -exec rm -rf {} + 2>/dev/null`,
       `rmdir ${q(PINNED_DIR)} ${q(SUPPORT_DIR)} 2>/dev/null`,
     ]
     let extra = ''
-    if (app.isPackaged) {
+    if (IS_MAC && app.isPackaged) {
       // The helper processes get bundle ids of their own (app.streamitnow.desktop.helper, …), hence the globs.
       const lib = path.join(os.homedir(), 'Library')
       const dirs = ['Saved Application State', 'Caches', 'HTTPStorages', 'WebKit'].map(d => `"${path.join(lib, d)}/${BUNDLE_ID}"*`)
@@ -563,7 +622,28 @@ function start () {
     }
     // Empty parts are left out: "done; ; rm" would be a shell syntax error and nothing would be deleted.
     const script = [`while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done`, extra, 'rm -rf "$@"', ...keepPinned].filter(Boolean).join('; ')
-    spawn('/bin/sh', ['-c', script, 'streamitnow-sweep', ...targets], { detached: true, stdio: 'ignore' }).unref()
+    spawn('/bin/sh', ['-c', script, 'streamitnow-sweep', ...targets], { detached: true, stdio: 'ignore', cwd: os.tmpdir() }).unref()
+  }
+
+  /** Windows: the same sweep in PowerShell. Files still held open can't be deleted there, so it retries. */
+  function sweepWindows (targets) {
+    const lit = p => `'${String(p).replace(/'/g, "''")}'`
+    const list = `@(${targets.map(lit).join(', ')})`
+    const ps = `
+      $ErrorActionPreference = 'SilentlyContinue'
+      while (Get-Process -Id ${process.pid}) { Start-Sleep -Milliseconds 200 }
+      foreach ($i in 1..30) {
+        foreach ($t in ${list}) { Remove-Item -LiteralPath $t -Recurse -Force }
+        Get-ChildItem -LiteralPath ${lit(SUPPORT_DIR)} -Force | Where-Object { $_.Name -ne 'Pinned.noindex' } | Remove-Item -Recurse -Force
+        if (-not (${list} | Where-Object { Test-Path -LiteralPath $_ })) { break }
+        Start-Sleep -Milliseconds 500
+      }
+      try { [IO.Directory]::Delete(${lit(PINNED_DIR)}) } catch {}
+      try { [IO.Directory]::Delete(${lit(SUPPORT_DIR)}) } catch {}
+    `
+    const encoded = Buffer.from(ps, 'utf16le').toString('base64')
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.tmpdir() }).on('error', () => {}).unref()
   }
 
   async function wipeAndExit () {
@@ -601,7 +681,8 @@ function start () {
   })
   process.on('SIGINT', () => wipeAndExit())
   process.on('SIGTERM', () => wipeAndExit())
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
+    if (!IS_MAC) openArgs(argv)
     if (!win) return
     if (win.isMinimized()) win.restore()
     win.focus()
@@ -611,24 +692,32 @@ function start () {
 
   function buildMenu () {
     const hidden = (label, accelerator, click) => ({ label, accelerator, click, visible: false, acceleratorWorksWhenHidden: true })
+    // Only the installed app can be the default (in development this would register Electron itself).
+    const defaultItem = { id: 'default', label: 'Default Torrent App', type: 'checkbox', visible: app.isPackaged, checked: app.isPackaged && isDefaultTorrentApp(), click: () => isDefaultTorrentApp() ? refreshDefaultItem() : makeDefaultTorrentApp() }
+    // Windows and Linux have no app menu: its items go to the end of File (the menu bar shows with Alt).
+    const appMenu = IS_MAC
+      ? [{
+          label: APP_NAME,
+          submenu: [
+            { role: 'about' },
+            { type: 'separator' },
+            defaultItem,
+            { type: 'separator', visible: app.isPackaged },
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        }]
+      : []
+    const fileEnd = IS_MAC
+      ? []
+      : [{ type: 'separator' }, defaultItem, { role: 'about', label: `About ${APP_NAME}` }, { type: 'separator' }, { role: 'quit', label: 'Quit', accelerator: 'Ctrl+Q' }]
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      {
-        label: APP_NAME,
-        submenu: [
-          { role: 'about' },
-          { type: 'separator' },
-          // Only the installed app can be the default (in development this would register Electron itself).
-          { id: 'default', label: 'Default Torrent App', type: 'checkbox', visible: app.isPackaged, checked: app.isPackaged && isDefaultTorrentApp(), click: () => isDefaultTorrentApp() ? refreshDefaultItem() : makeDefaultTorrentApp() },
-          { type: 'separator', visible: app.isPackaged },
-          { role: 'services' },
-          { type: 'separator' },
-          { role: 'hide' },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
-          { type: 'separator' },
-          { role: 'quit' },
-        ],
-      },
+      ...appMenu,
       {
         label: 'File',
         submenu: [
@@ -638,6 +727,7 @@ function start () {
           { id: 'pin', label: 'Pin Tab', type: 'checkbox', click: item => activeId && setPinned(activeId, item.checked) },
           { type: 'separator' },
           { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => activeId && closeTab(activeId) },
+          ...fileEnd,
         ],
       },
       { role: 'editMenu' },
@@ -648,17 +738,17 @@ function start () {
           { type: 'separator' },
           { role: 'togglefullscreen' },
           { type: 'separator' },
-          { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: () => activeTab()?.view.webContents.toggleDevTools() },
+          { label: 'Developer Tools', accelerator: IS_MAC ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => activeTab()?.view.webContents.toggleDevTools() },
         ],
       },
       {
         label: 'Window',
         submenu: [
           { role: 'minimize' },
-          { role: 'zoom' },
+          ...(IS_MAC ? [{ role: 'zoom' }] : []),
           { type: 'separator' },
-          { label: 'Show Next Tab', accelerator: 'Cmd+Shift+]', click: () => cycle(1) },
-          { label: 'Show Previous Tab', accelerator: 'Cmd+Shift+[', click: () => cycle(-1) },
+          { label: 'Show Next Tab', accelerator: IS_MAC ? 'Cmd+Shift+]' : 'Ctrl+PageDown', click: () => cycle(1) },
+          { label: 'Show Previous Tab', accelerator: IS_MAC ? 'Cmd+Shift+[' : 'Ctrl+PageUp', click: () => cycle(-1) },
           ...Array.from({ length: 9 }, (_, i) => hidden(`Tab ${i + 1}`, `CmdOrCtrl+${i + 1}`, () => {
             const id = i === 8 ? order[order.length - 1] : order[i]
             if (id) activateTab(id)
@@ -675,6 +765,7 @@ function start () {
   app.whenReady().then(() => {
     buildMenu()
     if (!app.isPackaged) app.dock?.setIcon(path.join(root, 'build', 'icon.png'))
+    if (process.platform === 'linux' && process.env.APPIMAGE) followMovedAppImage()
 
     win = new BaseWindow({
       width: 1320,
@@ -683,8 +774,11 @@ function start () {
       minHeight: 520,
       title: APP_NAME,
       backgroundColor: '#151515',
-      titleBarStyle: 'hiddenInset',
-      trafficLightPosition: { x: 15, y: 14 },
+      // macOS: the tab strip sits in the title bar, next to the window buttons. Windows and Linux
+      // keep their own title bar (dark, from nativeTheme) with the menu bar hidden until Alt.
+      ...(IS_MAC
+        ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 15, y: 14 } }
+        : { autoHideMenuBar: true, icon: path.join(here, 'window-icon.png') }),
       show: false,
     })
     strip = new WebContentsView({

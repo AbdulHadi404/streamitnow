@@ -2,6 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('streamitnow', {
+  /** 'darwin', 'win32' or 'linux' (for wording such as "Show in Finder"). */
+  platform: process.platform,
   /** Open a magnet link / .torrent bytes in a new tab. */
   newTab: input => ipcRenderer.send('tab:new', input),
   /** Close this tab: stops its engine and wipes everything it downloaded. */

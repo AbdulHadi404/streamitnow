@@ -4,6 +4,16 @@ import { Player } from './player.js'
 const app = document.getElementById('app')
 let teardown = null
 
+// Desktop app's system: 'darwin', 'win32' or 'linux' (wording, scrollbars).
+const PLATFORM = window.streamitnow?.platform || 'darwin'
+const REVEAL_LABEL = { darwin: 'Show in Finder', win32: 'Show in Explorer' }[PLATFORM] || 'Show in Folder'
+const FFMPEG_HINT = {
+  darwin: 'Install it with: brew install ffmpeg',
+  win32: 'Install it with: winget install ffmpeg (then restart StreamItNow)',
+}[PLATFORM] || 'Install it with your package manager, e.g. sudo apt install ffmpeg'
+// Windows and Linux draw classic scrollbars (macOS overlays them); styles.css keeps them thin and dark.
+if (PLATFORM !== 'darwin') document.documentElement.classList.add('classic-scrollbars')
+
 // Bridge to the app this page runs in: the desktop app (electron/tab-preload.cjs) or the phone
 // app, where each tab is an iframe of this page inside public/mobile.html. Absent in a plain browser.
 const host = window.streamitnow || (TAB && window.parent !== window ? window.parent.streamitnowTab?.(TAB) : null) || null
@@ -92,7 +102,7 @@ if (host?.onSaveProgress) {
       t()
       saving.delete(p.id)
       if (p.error) toast(`Could not save ${p.name}: ${p.error}`, { type: 'error' })
-      else toast(`Saved ${p.name}`, { action: { label: 'Show in Finder', onClick: () => host.reveal(p.id) }, timeout: 8000 })
+      else toast(`Saved ${p.name}`, { action: { label: REVEAL_LABEL, onClick: () => host.reveal(p.id) }, timeout: 8000 })
     } else {
       t.set(`Saving ${p.name}… ${p.total ? `${Math.floor((p.received / p.total) * 100)}%` : formatBytes(p.received)}`)
     }
@@ -148,7 +158,7 @@ async function refreshGlobal () {
     const { stats, ffmpeg } = await api('/api/torrents')
     if (ffmpeg === false && !warnedFfmpeg) {
       warnedFfmpeg = true
-      toast('ffmpeg is not installed, so only MP4 and WebM files will play. Install it with: brew install ffmpeg', { type: 'error', timeout: 12000 })
+      toast(`ffmpeg is not installed, so only MP4 and WebM files will play. ${FFMPEG_HINT}`, { type: 'error', timeout: 12000 })
     }
     statsEl.innerHTML = stats.torrents
       ? `<span>${icon('down')} ${formatSpeed(stats.downloadSpeed)}</span><span>${icon('up')} ${formatSpeed(stats.uploadSpeed)}</span>`

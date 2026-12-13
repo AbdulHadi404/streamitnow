@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('shell', {
+  platform: process.platform,
   onState: cb => ipcRenderer.on('state', (_e, s) => cb(s)),
   ready: () => ipcRenderer.send('strip:ready'),
   newTab: () => ipcRenderer.send('tab:new', null),

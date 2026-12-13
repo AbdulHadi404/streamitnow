@@ -60,7 +60,7 @@ function rate (r) {
 const probeCache = new Map()
 
 export function probe (url, key) {
-  if (!caps.ffmpeg) return Promise.reject(Object.assign(new Error('ffmpeg is not installed'), { stderr: 'ffmpeg is not installed (brew install ffmpeg)' }))
+  if (!caps.ffmpeg) return Promise.reject(Object.assign(new Error('ffmpeg is not installed'), { stderr: 'ffmpeg is not installed' }))
   if (!probeCache.has(key)) {
     const p = run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', url], { timeout: 180_000 })
       .then(out => JSON.parse(out))

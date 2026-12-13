@@ -1,8 +1,10 @@
 :root { --bar: #1c1c1c; --hover: rgba(255, 255, 255, 0.05); --active: rgba(255, 255, 255, 0.1); --line: rgba(255, 255, 255, 0.08); --text: #ececec; --text-2: #a3a3a3; --accent: #ff7a1a; --danger: #ff6b61; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bar); color: var(--text); font: 12px/1 -apple-system, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
-.strip { height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 84px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-body.fullscreen .strip { padding-left: 8px; }
+.strip { height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+/* macOS: room for the window buttons, and the strip moves the window. */
+body.mac .strip { padding-left: 84px; -webkit-app-region: drag; }
+body.mac.fullscreen .strip { padding-left: 8px; }
 .tabs { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .tab { -webkit-app-region: no-drag; position: relative; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 4px 0 10px; width: 200px; min-width: 60px; flex: 0 1 200px; border-radius: 6px; color: var(--text-2); transition: background 0.1s, color 0.1s; }
 .tab:hover { background: var(--hover); color: var(--text); }

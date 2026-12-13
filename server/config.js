@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // Apps started from Finder get a minimal PATH; ffmpeg usually lives in Homebrew's bin folder.
-process.env.PATH = [...new Set([...(process.env.PATH || '').split(':'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean))].join(':')
+if (process.platform === 'darwin') {
+  process.env.PATH = [...new Set([...(process.env.PATH || '').split(':'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean))].join(':')
+}
 
 const host = process.env.HOST || '127.0.0.1'
 

@@ -15,7 +15,10 @@
 </head>
 <body>
   <div class="starting"><div class="spinner"></div>Starting…</div>
-  <div class="crashed"><b>This tab stopped working.</b>Close it (⌘W) and open a new tab (⌘T).</div>
-  <script>if (location.hash === '#crashed') { document.body.classList.add('is-crashed'); document.title = 'Engine stopped' }</script>
+  <div class="crashed"><b>This tab stopped working.</b>Close it (<span class="mod">⌘</span>W) and open a new tab (<span class="mod">⌘</span>T).</div>
+  <script>
+    if (!/Mac/.test(navigator.platform)) document.querySelectorAll('.mod').forEach(el => { el.textContent = 'Ctrl+' })
+    if (location.hash === '#crashed') { document.body.classList.add('is-crashed'); document.title = 'Engine stopped' }
+  </script>
 </body>
 </html>

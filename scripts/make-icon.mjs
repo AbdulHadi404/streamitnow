@@ -1,5 +1,6 @@
-// Draws the app icons from one design: build/icon.png (macOS), the iOS app icon, the Android
-// launcher icons (PNGs before Android 8, the adaptive icon's layers after) and public/favicon.svg.
+// Draws the app icons from one design: build/icon.png (macOS), build/icon-tile.png (Windows),
+// build/linux-icons (the sizes Linux icon themes look up) and the window icon, the iOS app icon, the Android launcher icons (PNGs before
+// Android 8, the adaptive icon's layers after) and public/favicon.svg.
 // The mark is torrent pieces streaming into a play button. Run: npm run icon
 import { app, BrowserWindow } from 'electron'
 import fs from 'node:fs'
@@ -81,6 +82,15 @@ const ios = `
   <rect width="1024" height="1024" fill="url(#tile)"/>
   <path d="${markPath({ to: place(0, 0, 1024, 0.94) })}" fill="url(#mark)"/>
 </svg>`
+// Windows and Linux: the tile filling the square, without the macOS grid margin and shadow.
+// `small` (16–32 px) drops the smallest piece, as in the favicon.
+const tile = (small = false) => `
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>${TILE_GRADIENT}${RIM_GRADIENT}${MARK_GRADIENT}</defs>
+  <rect x="16" y="16" width="992" height="992" rx="212" fill="url(#tile)"/>
+  <rect x="18" y="18" width="988" height="988" rx="210" fill="none" stroke="url(#rim)" stroke-width="4"/>
+  <path d="${markPath({ small, to: place(16, 16, 992, small ? 0.9 : 0.94, small) })}" fill="url(#mark)"/>
+</svg>`
 // Android before 8.0 (8.0+ uses the adaptive icon in res/mipmap-anydpi-v26).
 const android = size => `
 <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 192 192">
@@ -92,6 +102,9 @@ const android = size => `
 
 const jobs = [
   { svg: mac, size: 1024, shadow: true, out: 'build/icon.png' },
+  { svg: tile(), size: 1024, out: 'build/icon-tile.png' },
+  { svg: tile(), size: 256, out: 'electron/window-icon.png' },
+  ...[16, 24, 32, 48, 64, 128, 256, 512].map(size => ({ svg: tile(size <= 32), size, out: `build/linux-icons/${size}x${size}.png` })),
   { svg: ios, size: 1024, out: 'mobile/ios/StreamItNow/Assets.xcassets/AppIcon.appiconset/icon-1024.png' },
   ...[['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]].map(([d, size]) => ({
     svg: android(size), size, out: `mobile/android/app/src/main/res/mipmap-${d}/ic_launcher.png`,
