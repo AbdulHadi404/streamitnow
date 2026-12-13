@@ -202,13 +202,35 @@ window.appEvent = (type, data = {}) => {
     const tab = tabs.get(data.tab)
     if (tab) savePage(tab)
   } else if (type === 'open') {
-    // A magnet link or .torrent opened from another app: use the current tab if it's empty.
-    const input = toInput(data)
-    const active = tabs.get(activeId)
     showSheet(false)
-    if (active && !active.hash && active.onOpenInput) active.onOpenInput(input)
-    else openTab({ input })
+    openInput(toInput(data))
   }
+}
+
+/** Info hash of a magnet link (hex or base32 btih), or null. */
+function magnetHash (magnet) {
+  const v = /[?&]xt=urn:btih:([a-z0-9]+)/i.exec(magnet)?.[1] || ''
+  if (/^[a-f0-9]{40}$/i.test(v)) return v.toLowerCase()
+  if (!/^[a-z2-7]{32}$/i.test(v)) return null
+  const bits = [...v.toUpperCase()].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  return bits.match(/.{4}/g).map(b => parseInt(b, 2).toString(16)).join('')
+}
+
+/**
+ * A magnet link or .torrent opened from another app. A tab that already has the same torrent is
+ * shown instead. Otherwise it goes into the current tab if that one is empty, or a new tab.
+ */
+async function openInput (input) {
+  const hash = typeof input === 'string' ? magnetHash(input) : null
+  if (hash) {
+    await refresh()
+    const found = order.find(id => tabs.get(id)?.hash === hash)
+    if (found) return activateTab(found)
+  }
+  const active = tabs.get(activeId)
+  if (active && !active.hash && active.onOpenInput) active.onOpenInput(input)
+  else if (active && !active.hash && active.input == null) active.input = input // taken once its page loads
+  else openTab({ input })
 }
 
 /** Android back button: true if handled here, false to leave the app. */

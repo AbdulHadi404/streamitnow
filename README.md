@@ -64,8 +64,8 @@
 
 1. **Open** a torrent: paste a magnet link, info hash or `.torrent` URL, or pick a `.torrent` file.
    Magnet links you click in a browser and `.torrent` files you open from Finder or other apps go to StreamItNow
-   too. On the Mac, turn on *StreamItNow → Default Torrent App* if another torrent app is installed, and a link to a
-   torrent that is already open switches to its tab.
+   too, and a link to a torrent that is already open switches to its tab. On the Mac, turn on
+   *StreamItNow → Default Torrent App* if another torrent app is installed.
 2. **Play** the main video, or any file from the list.
 3. **Pin** the tab to keep it. On the Mac, right-click the tab or use *File → Pin Tab*. On the phone, open the tab
    list (the number at the top right) and tap *Pin*.
